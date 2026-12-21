@@ -1,132 +1,396 @@
-"""Wholesale Customer Segmentation Pipeline.
+"""Wholesale customer segmentation with K-Means on log-transformed spending.
 
-This module provides an end-to-end unsupervised machine learning pipeline
-to segment wholesale clients based on their annual spending patterns across
-diverse product categories (Fresh, Milk, Grocery, Frozen, Detergents_Paper, Delicassen).
+Pipeline
+--------
+1. Load the UCI Wholesale customers data (440 rows).
+2. Transform the six annual spending columns with ``log1p`` and standardise
+   them. The raw columns are strongly right-skewed (skewness 2.6 to 11.2), and
+   without the log transform K-Means isolates a handful of extreme customers.
+3. For every k in ``2..max_k`` compute the silhouette score, the smallest
+   cluster share and the bootstrap stability: K-Means is refitted on bootstrap
+   resamples, every refitted model labels all customers, and the adjusted Rand
+   index (ARI) with the full-data clustering is averaged.
+4. Select k: among the k whose smallest cluster holds at least 5% of the
+   customers and whose mean bootstrap ARI is at least 0.75, take the one with
+   the highest silhouette score (fallbacks are recorded in the metrics file).
+5. Describe each segment only with computed statistics of dataset columns:
+   median spending relative to the overall median, and the Channel and Region
+   composition.
+
+``python -m src.segmentation`` writes the segmented CSV, ``reports/metrics.json``
+and ``reports/cluster_profiles.csv``.
 """
 
+from __future__ import annotations
+
 import argparse
-import os
+import json
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from sklearn.cluster import KMeans
 from sklearn.decomposition import PCA
-from sklearn.metrics import silhouette_score
-from sklearn.preprocessing import StandardScaler
+from sklearn.metrics import adjusted_rand_score, silhouette_score
+from sklearn.pipeline import Pipeline, make_pipeline
+from sklearn.preprocessing import FunctionTransformer, StandardScaler
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_DATA_PATH = ROOT / "data" / "Wholesale_customers_data.csv"
+DEFAULT_OUTPUT_PATH = ROOT / "data" / "segmented_customers.csv"
+DEFAULT_REPORTS_DIR = ROOT / "reports"
+FALLBACK_URL = (
+    "https://raw.githubusercontent.com/alishermutalov/praktikum-datasets/"
+    "refs/heads/praktikum/Wholesale_customers_data.csv"
+)
+
+SPENDING_COLUMNS = [
+    "Fresh",
+    "Milk",
+    "Grocery",
+    "Frozen",
+    "Detergents_Paper",
+    "Delicassen",
+]
+CHANNELS = {1: "Horeca", 2: "Retail"}
+REGIONS = {1: "Lisbon", 2: "Oporto", 3: "Other"}
+
+RANDOM_STATE = 42
+N_INIT = 10
+MAX_K = 8
+N_BOOTSTRAP = 100
+MIN_CLUSTER_SHARE = 0.05
+MIN_BOOTSTRAP_ARI = 0.75
+# A segment is "high" in a category when its median is at least 1.5 times the
+# overall median, and "low" when it is at most 1/1.5 of it.
+RELATIVE_SPEND_THRESHOLD = 1.5
 
 
-def load_data(file_path: str = "data/Wholesale_customers_data.csv") -> pd.DataFrame:
-    """Load wholesale customer dataset from local path or fallback URL."""
-    if os.path.exists(file_path):
-        print(f"[INFO] Loading dataset from local file: {file_path}")
-        return pd.read_csv(file_path)
-    
-    fallback_url = (
-        "https://raw.githubusercontent.com/alishermutalov/praktikum-datasets/"
-        "refs/heads/praktikum/Wholesale_customers_data.csv"
-    )
-    print(f"[WARN] Local path {file_path} not found. Fetching from fallback URL: {fallback_url}")
-    df = pd.read_csv(fallback_url)
-    Path(file_path).parent.mkdir(parents=True, exist_ok=True)
-    df.to_csv(file_path, index=False)
+def load_data(file_path: str | Path = DEFAULT_DATA_PATH) -> pd.DataFrame:
+    """Load the dataset from ``file_path``; download and cache it if missing."""
+    path = Path(file_path)
+    if path.exists():
+        return pd.read_csv(path)
+    print(f"[WARN] {path} not found; downloading {FALLBACK_URL}")
+    df = pd.read_csv(FALLBACK_URL)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(path, index=False)
     return df
 
 
-def preprocess_data(df: pd.DataFrame, feature_cols=None):
-    """Drop demographic metadata and standardize continuous spending features."""
-    if feature_cols is None:
-        feature_cols = ["Fresh", "Milk", "Grocery", "Frozen", "Detergents_Paper", "Delicassen"]
-    
+def make_transformer() -> Pipeline:
+    """``log1p`` followed by standardisation."""
+    return make_pipeline(
+        FunctionTransformer(np.log1p, feature_names_out="one-to-one"), StandardScaler()
+    )
+
+
+def preprocess_data(
+    df: pd.DataFrame, feature_cols: Sequence[str] | None = None
+) -> tuple[pd.DataFrame, np.ndarray, Pipeline, list[str]]:
+    """Return raw features, transformed features, the fitted transformer and the columns.
+
+    Channel and Region are not used for clustering; they are used afterwards to
+    describe the segments.
+    """
+    feature_cols = list(SPENDING_COLUMNS if feature_cols is None else feature_cols)
+    missing = [c for c in feature_cols if c not in df.columns]
+    if missing:
+        raise ValueError(f"missing columns: {missing}")
     X = df[feature_cols].copy()
-    scaler = StandardScaler()
-    X_scaled = scaler.fit_transform(X)
-    return X, X_scaled, scaler, feature_cols
+    if (X < 0).any().any():
+        raise ValueError("spending values must be non-negative for log1p")
+    transformer = make_transformer()
+    X_scaled = transformer.fit_transform(X)
+    return X, X_scaled, transformer, feature_cols
 
 
-def evaluate_clusters(X_scaled: np.ndarray, max_k: int = 10):
-    """Evaluate inertia and silhouette scores across a range of k values."""
-    print("\n--- Cluster Evaluation (K-Means) ---")
-    results = []
+def train_kmeans(
+    X_scaled: np.ndarray, n_clusters: int = 2, random_state: int = RANDOM_STATE
+) -> KMeans:
+    """Fit K-Means with ``n_init=10`` restarts."""
+    return KMeans(n_clusters=n_clusters, n_init=N_INIT, random_state=random_state).fit(X_scaled)
+
+
+def order_labels_by_size(labels: np.ndarray) -> np.ndarray:
+    """Relabel clusters so that 0 is the largest (ties: original label order)."""
+    counts = np.bincount(labels)
+    order = sorted(range(len(counts)), key=lambda c: (-counts[c], c))
+    mapping = np.empty(len(counts), dtype=int)
+    mapping[order] = np.arange(len(counts))
+    return mapping[labels]
+
+
+def bootstrap_stability(
+    X_scaled: np.ndarray,
+    n_clusters: int,
+    n_bootstrap: int = N_BOOTSTRAP,
+    random_state: int = RANDOM_STATE,
+    reference: np.ndarray | None = None,
+) -> np.ndarray:
+    """ARI between the full-data clustering and clusterings of bootstrap resamples.
+
+    Each bootstrap model is fitted on a resample (rows drawn with replacement)
+    and then labels every customer, so all ARIs compare labelings of the same
+    440 customers.
+    """
+    if reference is None:
+        reference = train_kmeans(X_scaled, n_clusters, random_state).labels_
+    rng = np.random.default_rng(random_state)
+    n = len(X_scaled)
+    scores = np.empty(n_bootstrap)
+    for b in range(n_bootstrap):
+        idx = rng.integers(0, n, n)
+        model = train_kmeans(X_scaled[idx], n_clusters, random_state=random_state + b + 1)
+        scores[b] = adjusted_rand_score(reference, model.predict(X_scaled))
+    return scores
+
+
+def evaluate_clusters(
+    X_scaled: np.ndarray,
+    max_k: int = MAX_K,
+    n_bootstrap: int = N_BOOTSTRAP,
+    random_state: int = RANDOM_STATE,
+) -> pd.DataFrame:
+    """Inertia, silhouette, cluster sizes and bootstrap ARI for k = 2..max_k."""
+    if max_k < 2:
+        raise ValueError("max_k must be >= 2")
+    rows = []
     for k in range(2, max_k + 1):
-        km = KMeans(n_clusters=k, random_state=42, n_init=10)
-        labels = km.fit_predict(X_scaled)
-        sil = silhouette_score(X_scaled, labels)
-        results.append({"k": k, "inertia": km.inertia_, "silhouette": sil})
-        print(f"k = {k:2d} | Inertia: {km.inertia_:10.2f} | Silhouette Score: {sil:.4f}")
-    return pd.DataFrame(results)
+        model = train_kmeans(X_scaled, k, random_state)
+        sizes = np.bincount(model.labels_, minlength=k)
+        ari = bootstrap_stability(X_scaled, k, n_bootstrap, random_state, model.labels_)
+        rows.append(
+            {
+                "k": k,
+                "inertia": float(model.inertia_),
+                "silhouette": float(silhouette_score(X_scaled, model.labels_)),
+                "min_cluster_share": float(sizes.min() / len(X_scaled)),
+                "cluster_sizes": sorted(sizes.tolist(), reverse=True),
+                "bootstrap_ari_mean": float(ari.mean()),
+                "bootstrap_ari_std": float(ari.std()),
+            }
+        )
+    return pd.DataFrame(rows)
 
 
-def train_kmeans(X_scaled: np.ndarray, n_clusters: int = 3, random_state: int = 42) -> KMeans:
-    """Fit K-Means clustering model."""
-    kmeans = KMeans(n_clusters=n_clusters, random_state=random_state, n_init=10)
-    kmeans.fit(X_scaled)
-    return kmeans
+def select_k(
+    evaluation: pd.DataFrame,
+    min_share: float = MIN_CLUSTER_SHARE,
+    min_ari: float = MIN_BOOTSTRAP_ARI,
+) -> tuple[int, str]:
+    """Highest silhouette among k that meet both criteria; returns (k, rule applied)."""
+    size_ok = evaluation["min_cluster_share"] >= min_share
+    stable = evaluation["bootstrap_ari_mean"] >= min_ari
+    for mask, rule in (
+        (
+            size_ok & stable,
+            f"min cluster share >= {min_share} and mean bootstrap ARI >= {min_ari}",
+        ),
+        (size_ok, f"no k met the ARI threshold; min cluster share >= {min_share} only"),
+        (evaluation["k"] > 0, "no k met either threshold; highest silhouette"),
+    ):
+        candidates = evaluation[mask]
+        if not candidates.empty:
+            best = candidates.sort_values(["silhouette", "k"], ascending=[False, True]).iloc[0]
+            return int(best["k"]), rule
+    raise ValueError("empty evaluation table")
 
 
-def apply_pca(X_scaled: np.ndarray, n_components: int = 2):
-    """Apply PCA for 2D visualization and dimensionality reduction."""
-    pca = PCA(n_components=n_components, random_state=42)
-    X_pca = pca.fit_transform(X_scaled)
-    print(f"\n[INFO] PCA Explained Variance: {pca.explained_variance_ratio_}")
-    print(f"[INFO] Cumulative Explained Variance: {np.sum(pca.explained_variance_ratio_):.2%}")
-    return X_pca, pca
+def apply_pca(X_scaled: np.ndarray, n_components: int = 2) -> tuple[np.ndarray, PCA]:
+    """Project the transformed features for 2-D visualisation."""
+    pca = PCA(n_components=n_components, random_state=RANDOM_STATE)
+    return pca.fit_transform(X_scaled), pca
 
 
-def generate_cluster_profiles(df: pd.DataFrame, feature_cols: list) -> pd.DataFrame:
-    """Calculate mean and median spending per cluster with customer counts."""
-    summary = df.groupby("Cluster")[feature_cols].mean().round(2)
-    summary["Customer_Count"] = df["Cluster"].value_counts()
-    summary["Pct_Total"] = (df["Cluster"].value_counts(normalize=True) * 100).round(2)
-    return summary
+def generate_cluster_profiles(df: pd.DataFrame, feature_cols: Sequence[str]) -> pd.DataFrame:
+    """Per-cluster size, mean and median spending, and Channel/Region shares."""
+    feature_cols = list(feature_cols)
+    grouped = df.groupby("Cluster")
+    profiles = grouped[feature_cols].mean().round(2)
+    medians = grouped[feature_cols].median().add_suffix("_median")
+    profiles = profiles.join(medians)
+    profiles["Customer_Count"] = grouped.size()
+    profiles["Pct_Total"] = (profiles["Customer_Count"] / len(df) * 100).round(2)
+    for column, names in (("Channel", CHANNELS), ("Region", REGIONS)):
+        if column in df.columns:
+            shares = pd.crosstab(df["Cluster"], df[column], normalize="index")
+            for code, name in names.items():
+                profiles[f"{name}_Share"] = shares.get(code, 0.0).round(4)
+    return profiles
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Wholesale Customer Segmentation with K-Means & PCA")
-    parser.add_argument("--data", default="data/Wholesale_customers_data.csv", help="Path to input CSV data")
-    parser.add_argument("--clusters", type=int, default=3, help="Number of clusters (default: 3)")
-    parser.add_argument("--output", default="data/segmented_customers.csv", help="Path to export segmented CSV")
-    args = parser.parse_args()
+def describe_segments(
+    df: pd.DataFrame,
+    feature_cols: Sequence[str] = SPENDING_COLUMNS,
+    threshold: float = RELATIVE_SPEND_THRESHOLD,
+) -> dict[int, dict]:
+    """Data-derived description of each cluster.
 
-    # 1. Load Data
-    df = load_data(args.data)
-    print(f"[INFO] Successfully loaded dataset with {df.shape[0]} rows and {df.shape[1]} columns.")
+    ``relative_median`` is the cluster median divided by the overall median of
+    each spending column. Columns at or above ``threshold`` are "high", at or
+    below ``1 / threshold`` are "low". The label combines these with the
+    majority sales channel.
+    """
+    overall = df[list(feature_cols)].median()
+    out = {}
+    for cluster, group in df.groupby("Cluster"):
+        ratio = (group[list(feature_cols)].median() / overall).round(3)
+        high = [c for c in feature_cols if ratio[c] >= threshold]
+        low = [c for c in feature_cols if ratio[c] <= 1 / threshold]
+        parts = []
+        if high:
+            parts.append("higher " + ", ".join(high))
+        if low:
+            parts.append("lower " + ", ".join(low))
+        if not parts:
+            parts.append("spending close to the overall median")
+        description = {
+            "size": int(len(group)),
+            "share": round(len(group) / len(df), 4),
+            "relative_median": ratio.to_dict(),
+            "high": high,
+            "low": low,
+        }
+        if "Channel" in df.columns:
+            channel_share = group["Channel"].value_counts(normalize=True)
+            top = int(channel_share.idxmax())
+            description["majority_channel"] = CHANNELS.get(top, str(top))
+            description["majority_channel_share"] = round(float(channel_share.max()), 4)
+            parts.append(
+                f"{description['majority_channel_share']:.0%} {description['majority_channel']}"
+            )
+        description["label"] = f"Segment {cluster}: " + "; ".join(parts)
+        out[int(cluster)] = description
+    return out
 
-    # 2. Preprocess & Scale
-    X, X_scaled, scaler, feature_cols = preprocess_data(df)
 
-    # 3. Cluster Evaluation
-    evaluate_clusters(X_scaled, max_k=8)
+def run(
+    data_path: str | Path = DEFAULT_DATA_PATH,
+    n_clusters: int | None = None,
+    max_k: int = MAX_K,
+    n_bootstrap: int = N_BOOTSTRAP,
+) -> dict:
+    """Run the full analysis and return the segmented frame and all metrics."""
+    df = load_data(data_path)
+    _, X_scaled, _, feature_cols = preprocess_data(df)
+    evaluation = evaluate_clusters(X_scaled, max_k, n_bootstrap)
+    if n_clusters is None:
+        k, rule = select_k(evaluation)
+        source = "automatic"
+    else:
+        if n_clusters < 2:
+            raise ValueError("--clusters must be >= 2")
+        k, rule, source = n_clusters, "set with --clusters", "user"
 
-    # 4. Train Final Model
-    print(f"\n[INFO] Fitting K-Means with {args.clusters} clusters...")
-    kmeans = train_kmeans(X_scaled, n_clusters=args.clusters)
-    df["Cluster"] = kmeans.labels_
+    model = train_kmeans(X_scaled, k)
+    segmented = df.copy()
+    segmented["Cluster"] = order_labels_by_size(model.labels_)
+    X_pca, pca = apply_pca(X_scaled)
+    segmented["PCA1"], segmented["PCA2"] = X_pca[:, 0], X_pca[:, 1]
 
-    # 5. Dimensionality Reduction (PCA)
-    X_pca, pca = apply_pca(X_scaled, n_components=2)
-    df["PCA1"] = X_pca[:, 0]
-    df["PCA2"] = X_pca[:, 1]
-
-    # 6. Profile Clusters
-    profiles = generate_cluster_profiles(df, feature_cols)
-    print("\n--- Cluster Spending Profiles (Mean Annual Spending in m.u.) ---")
-    print(profiles)
-
-    # 7. Channel Distribution
+    if k in set(evaluation["k"]):
+        row = evaluation.set_index("k").loc[k]
+        ari_mean, ari_std = (
+            float(row["bootstrap_ari_mean"]),
+            float(row["bootstrap_ari_std"]),
+        )
+    else:
+        stability = bootstrap_stability(X_scaled, k, n_bootstrap, reference=model.labels_)
+        ari_mean, ari_std = float(stability.mean()), float(stability.std())
+    sizes = segmented["Cluster"].value_counts().sort_index()
+    metrics = {
+        "data": {
+            "n_customers": int(len(df)),
+            "spending_columns": feature_cols,
+            "skewness_raw": {c: round(float(df[c].skew()), 3) for c in feature_cols},
+            "skewness_log1p": {c: round(float(np.log1p(df[c]).skew()), 3) for c in feature_cols},
+        },
+        "protocol": {
+            "transform": "log1p then StandardScaler on the six spending columns",
+            "model": f"KMeans(n_init={N_INIT}, random_state={RANDOM_STATE})",
+            "k_range": [2, max_k],
+            "bootstrap": f"{n_bootstrap} resamples with replacement; each refitted model "
+            "labels all customers; ARI against the full-data clustering",
+            "selection_rule": rule,
+            "k_source": source,
+        },
+        "evaluation": evaluation.to_dict(orient="records"),
+        "selected": {
+            "k": k,
+            "silhouette": float(silhouette_score(X_scaled, model.labels_)),
+            "bootstrap_ari_mean": ari_mean,
+            "bootstrap_ari_std": ari_std,
+            "cluster_sizes": {int(c): int(n) for c, n in sizes.items()},
+            "min_cluster_share": float(sizes.min() / len(df)),
+            "pca_explained_variance_ratio": [
+                round(float(v), 4) for v in pca.explained_variance_ratio_
+            ],
+        },
+        "segments": describe_segments(segmented, feature_cols),
+    }
     if "Channel" in df.columns:
-        print("\n--- Sales Channel Breakdown per Cluster (1 = Horeca, 2 = Retail) ---")
-        channel_cross = pd.crosstab(df["Cluster"], df["Channel"])
-        channel_cross.columns = ["Horeca", "Retail"]
-        print(channel_cross)
+        metrics["selected"]["ari_with_channel"] = float(
+            adjusted_rand_score(df["Channel"], segmented["Cluster"])
+        )
+    return {
+        "segmented": segmented,
+        "profiles": generate_cluster_profiles(segmented, feature_cols),
+        "evaluation": evaluation,
+        "pca": pca,
+        "model": model,
+        "metrics": metrics,
+    }
 
-    # 8. Save Output
-    Path(args.output).parent.mkdir(parents=True, exist_ok=True)
-    df.to_csv(args.output, index=False)
-    print(f"\n[SUCCESS] Segmented data exported to: {args.output}")
+
+def write_reports(result: dict, reports_dir: Path) -> list[Path]:
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    metrics_path = reports_dir / "metrics.json"
+    metrics_path.write_text(json.dumps(result["metrics"], indent=2) + "\n", encoding="utf-8")
+    profiles_path = reports_dir / "cluster_profiles.csv"
+    result["profiles"].to_csv(profiles_path)
+    return [metrics_path, profiles_path]
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Wholesale customer segmentation (K-Means)")
+    parser.add_argument("--data", default=DEFAULT_DATA_PATH, help="input CSV")
+    parser.add_argument(
+        "--clusters",
+        type=int,
+        default=None,
+        help="number of clusters (default: selected from silhouette and bootstrap stability)",
+    )
+    parser.add_argument("--output", default=DEFAULT_OUTPUT_PATH, help="segmented CSV to write")
+    parser.add_argument("--reports-dir", type=Path, default=DEFAULT_REPORTS_DIR)
+    parser.add_argument("--max-k", type=int, default=MAX_K)
+    parser.add_argument("--bootstrap", type=int, default=N_BOOTSTRAP, help="bootstrap resamples")
+    args = parser.parse_args(argv)
+
+    result = run(args.data, args.clusters, args.max_k, args.bootstrap)
+    metrics = result["metrics"]
+    print(f"Loaded {metrics['data']['n_customers']} customers.")
+    print("k | silhouette | smallest cluster | bootstrap ARI (mean ± std)")
+    for row in result["evaluation"].itertuples():
+        print(
+            f"{row.k} | {row.silhouette:.4f} | {row.min_cluster_share:6.1%} | "
+            f"{row.bootstrap_ari_mean:.3f} ± {row.bootstrap_ari_std:.3f}"
+        )
+    selected = metrics["selected"]
+    print(f"Selected k = {selected['k']} ({metrics['protocol']['selection_rule']})")
+    for segment in metrics["segments"].values():
+        print(f"  {segment['label']} (n={segment['size']})")
+
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    result["segmented"].to_csv(output, index=False)
+    print(f"Wrote {output}")
+    for path in write_reports(result, args.reports_dir):
+        print(f"Wrote {path}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

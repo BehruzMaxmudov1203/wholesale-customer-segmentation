@@ -1,271 +1,151 @@
-# 🛒 Wholesale Customer Segmentation
+# Wholesale Customer Segmentation
 
-[![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg?logo=python&logoColor=white)](https://www.python.org/)
-[![Scikit-Learn](https://img.shields.io/badge/scikit--learn-v1.3%2B-orange.svg?logo=scikit-learn&logoColor=white)](https://scikit-learn.org/)
-[![Jupyter](https://img.shields.io/badge/Jupyter-Notebook-F37626.svg?logo=jupyter&logoColor=white)](https://jupyter.org/)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-blue.svg?logo=python&logoColor=white)](https://www.python.org/)
+[![scikit-learn](https://img.shields.io/badge/scikit--learn-1.3%2B-orange.svg?logo=scikit-learn&logoColor=white)](https://scikit-learn.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Unsupervised ML](https://img.shields.io/badge/ML-K--Means%20%7C%20PCA-purple.svg)]()
 
-> An end-to-end Unsupervised Machine Learning pipeline applying **K-Means Clustering** and **Principal Component Analysis (PCA)** to segment wholesale clients based on multi-category annual spending behaviors, translating data patterns into actionable B2B marketing and supply chain strategies.
+K-Means segmentation of 440 wholesale customers by their annual spending in six product categories, with the number of clusters chosen by silhouette score, minimum cluster size and bootstrap stability, and segment descriptions computed only from the columns of the dataset.
 
----
+## Key findings
 
-## 📑 Table of Contents
-1. [Project Overview](#-project-overview)
-2. [Business Problem & Objectives](#-business-problem--objectives)
-3. [Dataset Architecture](#-dataset-architecture)
-4. [Machine Learning Workflow](#-machine-learning-workflow)
-5. [Key Findings & Visualizations](#-key-findings--visualizations)
-   - [Spending Distributions](#1-spending-distributions)
-   - [Feature Correlations](#2-feature-correlations)
-   - [Optimal Cluster Selection (Elbow & Silhouette)](#3-optimal-cluster-selection)
-   - [PCA 2D Cluster Separation](#4-pca-2d-cluster-separation)
-   - [Cluster Spending Comparison](#5-cluster-spending-comparison)
-   - [Channel & Demographic Validation](#6-channel--demographic-validation)
-6. [Customer Segment Profiles](#-customer-segment-profiles)
-7. [Strategic Business & Marketing Recommendations](#-strategic-business--marketing-recommendations)
-8. [Repository Structure](#-repository-structure)
-9. [Installation & Quick Start](#-installation--quick-start)
-10. [Technologies Used](#-technologies-used)
-11. [Author & License](#-author--license)
+Numbers about the current pipeline come from `reports/metrics.json` and `reports/cluster_profiles.csv`, written by `python -m src.segmentation`.
 
----
+- Spending is strongly right-skewed (skewness up to 11.2). On the raw values, K-Means with k = 3 isolated outliers: the previous version of this project reported clusters of 45, 393 and **2** customers and built a "bulk buyer" strategy on those two. The pipeline now clusters `log1p`-transformed, standardised spending.
+- The selected solution has **k = 2** segments of 252 and 188 customers (smallest cluster 42.7% of customers).
+- The segments are reproducible under resampling: mean bootstrap ARI **0.896 ± 0.096** (100 resamples with replacement).
+- The cluster structure is weak: silhouette score **0.290**. The segments summarise spending patterns; they are not well-separated groups.
+- Segment membership is related to the sales channel, which was not used for clustering: ARI between segments and `Channel` is 0.514 (channel shares in the profile table below).
 
-## 🎯 Project Overview
-In B2B wholesale distribution, treating all clients uniformly leads to misallocated sales resources, generic promotions, and sub-optimal inventory management. Wholesale distributors serve vastly different commercial profiles, ranging from small local bistros needing daily deliveries of fresh ingredients to supermarket chains purchasing non-perishables by the pallet.
+- **Segment 0: lower Milk, Grocery, Detergents_Paper; 97% Horeca** (252 customers)
+- **Segment 1: higher Milk, Grocery, Detergents_Paper; lower Fresh; 71% Retail** (188 customers)
 
-This project delivers a complete **data-driven customer segmentation framework** using unsupervised machine learning. By analyzing the purchasing patterns of **440 wholesale clients** across six primary product lines, the system discovers organic customer cohorts, profiles their distinct operational needs, and provides leadership with concrete commercial recommendations.
+## Choosing k
 
----
+K-Means (`n_init=10`, `random_state=42`) for k = 2 to 8 on `log1p` + `StandardScaler` features. Bootstrap ARI: each of 100 K-Means models fitted on a resample (rows drawn with replacement) labels all 440 customers, and its labeling is compared with the full-data clustering.
 
-## 💼 Business Problem & Objectives
-- **Identify Core Buyer Personas:** Uncover natural groupings within client purchasing data without prior labels.
-- **Optimize Marketing ROI:** Enable data-backed targeted campaigns, custom discount structures, and product bundle offers.
-- **Supply Chain & Inventory Alignment:** Match delivery frequencies and warehouse priority to specific client segment demands.
-- **Credit & Contract Personalization:** Guide payment term adjustments and contract structures tailored to client purchasing velocity.
+| k | Silhouette | Smallest cluster | Bootstrap ARI (mean ± std) |
+| --- | --- | --- | --- |
+| 2 | 0.290 | 42.7% | 0.896 ± 0.096 |
+| 3 | 0.259 | 18.2% | 0.767 ± 0.217 |
+| 4 | 0.188 | 13.9% | 0.626 ± 0.143 |
+| 5 | 0.192 | 12.3% | 0.548 ± 0.157 |
+| 6 | 0.201 | 4.5% | 0.564 ± 0.147 |
+| 7 | 0.196 | 4.5% | 0.602 ± 0.108 |
+| 8 | 0.185 | 3.0% | 0.544 ± 0.106 |
 
----
-
-## 📊 Dataset Architecture
-The dataset is sourced from the **[UCI Machine Learning Repository: Wholesale Customers Data](https://archive.ics.uci.edu/ml/datasets/wholesale+customers)**. It comprises **440 client records** and **8 attributes** capturing annual expenditure in monetary units (m.u.).
-
-| Feature | Type | Description |
-| :--- | :--- | :--- |
-| **`Channel`** | Categorical | Customer distribution channel: `1 = Horeca` (Hotel/Restaurant/Café), `2 = Retail` |
-| **`Region`** | Categorical | Geographic region: `1 = Lisbon`, `2 = Oporto`, `3 = Other` |
-| **`Fresh`** | Continuous | Annual expenditure on fresh produce (m.u.) |
-| **`Milk`** | Continuous | Annual expenditure on dairy products (m.u.) |
-| **`Grocery`** | Continuous | Annual expenditure on general grocery items (m.u.) |
-| **`Frozen`** | Continuous | Annual expenditure on frozen food products (m.u.) |
-| **`Detergents_Paper`** | Continuous | Annual expenditure on sanitary, cleaning, and paper supplies (m.u.) |
-| **`Delicassen`** | Continuous | Annual expenditure on delicatessen / specialty food products (m.u.) |
-
----
-
-## ⚙️ Machine Learning Workflow
-
-```
-┌─────────────────────────────────┐
-│     Raw Wholesale Data (CSV)    │
-└────────────────┬────────────────┘
-                 │
-                 ▼
-┌─────────────────────────────────┐
-│    Exploratory Data Analysis    │  <-- Distribution skewness, correlations, outliers
-└────────────────┬────────────────┘
-                 │
-                 ▼
-┌─────────────────────────────────┐
-│ Data Preprocessing & Scaling    │  <-- Isolate continuous features, apply StandardScaler
-└────────────────┬────────────────┘
-                 │
-                 ▼
-┌─────────────────────────────────┐
-│ Hyperparameter Optimization     │  <-- Evaluate K=2..10 via Elbow Method & Silhouette Analysis
-└────────────────┬────────────────┘
-                 │
-                 ▼
-┌─────────────────────────────────┐
-│   K-Means Model (K=3) & PCA     │  <-- Fit centroids, project to 2D PCA space (72.5% variance)
-└────────────────┬────────────────┘
-                 │
-                 ▼
-┌─────────────────────────────────┐
-│ Commercial Profiling & Strategy │  <-- Personas, cross-channel validation, marketing roadmap
-└─────────────────────────────────┘
-```
-
----
-
-## 📈 Key Findings & Visualizations
-
-### 1. Spending Distributions
-The expenditure attributes exhibit substantial positive (right) skewness with long tails, reflecting a wide operational spectrum ranging from small local establishments to large-scale retail clients.
+Rule: among the k whose smallest cluster holds at least 5% of the customers and whose mean bootstrap ARI is at least 0.75, take the highest silhouette score. Applied rule: min cluster share >= 0.05 and mean bootstrap ARI >= 0.75; selected k = 2. With k = 3 the silhouette drops to 0.259 and the bootstrap ARI to 0.767 ± 0.217. Silhouette scores computed on raw and on log-transformed features are not comparable.
 
 <p align="center">
-  <img src="figures/01_spending_distributions.png" alt="Spending Distributions" width="920"/>
+  <img src="figures/03_elbow_silhouette_analysis.png" alt="Inertia, silhouette and bootstrap ARI by k" width="920"/>
 </p>
 
----
+## Segment profiles
 
-### 2. Feature Correlations
-A strong positive correlation exists between **`Grocery`**, **`Milk`**, and **`Detergents_Paper`** ($r > 0.65 - 0.92$), demonstrating that grocery retailers systematically restock household essentials and dairy goods concurrently.
+Medians in monetary units (m.u.) per year; in brackets, the segment median divided by the median of all 440 customers. A segment is described as "higher" in a category at 1.5× or more and "lower" at 1/1.5× or less.
+
+| | Segment 0 | Segment 1 |
+| --- | --- | --- |
+| Customers | 252 (57.3%) | 188 (42.7%) |
+| Median `Fresh` (× overall median) | 10,348 (1.22×) | 5,406 (0.64×) |
+| Median `Milk` (× overall median) | 1,871 (0.52×) | 7,690 (2.12×) |
+| Median `Grocery` (× overall median) | 2,406 (0.51×) | 11,527 (2.42×) |
+| Median `Frozen` (× overall median) | 2,225 (1.46×) | 1,062 (0.70×) |
+| Median `Detergents_Paper` (× overall median) | 328 (0.40×) | 4,495 (5.50×) |
+| Median `Delicassen` (× overall median) | 750 (0.78×) | 1,388 (1.44×) |
+| Channel: Horeca | 96.8% | 28.7% |
+| Channel: Retail | 3.2% | 71.3% |
+| Region: Lisbon | 19.1% | 15.4% |
+| Region: Oporto | 11.1% | 10.1% |
+| Region: Other | 69.8% | 74.5% |
 
 <p align="center">
-  <img src="figures/02_correlation_heatmap.png" alt="Feature Correlation Heatmap" width="620"/>
+  <img src="figures/05_cluster_spending_comparison.png" alt="Median spending per category and segment" width="860"/>
+</p>
+<p align="center">
+  <img src="figures/04_pca_clusters_2d.png" alt="Segments in the first two principal components" width="760"/>
 </p>
 
----
-
-### 3. Optimal Cluster Selection
-To identify the natural number of segments, we analyzed **Inertia** (Within-Cluster Sum of Squares) alongside the **Silhouette Score** across cluster counts $K \in [2, 10]$:
-- The **Elbow Method** indicates a sharp deflection around $K = 3$.
-- The **Silhouette Analysis** achieves its highest score of **0.5483** at $K = 3$, indicating optimal cluster cohesion and inter-cluster separation.
+The first two principal components of the transformed features explain 44.1% and 27.2% of the variance.
 
 <p align="center">
-  <img src="figures/03_elbow_silhouette_analysis.png" alt="Elbow and Silhouette Analysis" width="920"/>
+  <img src="figures/06_channel_region_breakdown.png" alt="Channel and region composition by segment" width="900"/>
 </p>
 
----
+## Data
 
-### 4. PCA 2D Cluster Separation
-Using Principal Component Analysis (PCA), the 6-dimensional spending space was projected onto 2 principal components, capturing **72.46%** of total dataset variance ($44.08\%$ on PC1, $28.38\%$ on PC2). The segments separate cleanly across the coordinate plane with well-defined centroids.
+UCI Machine Learning Repository, Wholesale customers data set: 440 clients of a wholesale distributor, 8 columns. Annual spending in m.u. on `Fresh`, `Milk`, `Grocery`, `Frozen`, `Detergents_Paper` and `Delicassen`; `Channel` (1 = Horeca: hotel/restaurant/café, 2 = Retail) and `Region` (1 = Lisbon, 2 = Oporto, 3 = Other). Only the six spending columns are used for clustering.
+
+| Column | Skewness (raw) | Skewness (`log1p`) |
+| --- | --- | --- |
+| `Fresh` | 2.56 | -1.57 |
+| `Milk` | 4.05 | -0.22 |
+| `Grocery` | 3.59 | -0.68 |
+| `Frozen` | 5.91 | -0.35 |
+| `Detergents_Paper` | 3.63 | -0.24 |
+| `Delicassen` | 11.15 | -1.09 |
 
 <p align="center">
-  <img src="figures/04_pca_clusters_2d.png" alt="PCA 2D Cluster Visualization" width="820"/>
+  <img src="figures/01_spending_distributions.png" alt="Spending distributions" width="900"/>
 </p>
-
----
-
-### 5. Cluster Spending Comparison
-Direct comparison of mean annual spending illustrates the core commercial behavior driving each segment:
-
 <p align="center">
-  <img src="figures/05_cluster_spending_comparison.png" alt="Cluster Spending Comparison" width="880"/>
+  <img src="figures/02_correlation_heatmap.png" alt="Correlation of log-transformed spending" width="560"/>
 </p>
 
----
+## Project structure
 
-### 6. Channel & Demographic Validation
-Cross-referencing the unsupervised clusters against ground-truth distribution channels (`Channel`) and geographical zones (`Region`) validates our behavioral findings:
-
-<p align="center">
-  <img src="figures/06_channel_region_breakdown.png" alt="Channel and Region Breakdown" width="920"/>
-</p>
-
----
-
-## 👥 Customer Segment Profiles
-
-| Metric / Dimension | Cluster 0: Retailers & Supermarkets | Cluster 1: Hospitality & Foodservice | Cluster 2: Bulk Mega-Buyers |
-| :--- | :--- | :--- | :--- |
-| **Share of Portfolio** | **10.2%** (45 clients) | **89.3%** (393 clients) | **0.5%** (2 clients) |
-| **Dominant Channel** | **97.8% Retail Stores** | **75.1% HoReCa (Hotels/Rest/Café)** | **100% HoReCa Wholesale** |
-| **Primary Expenditures** | **Grocery** (~28,656 m.u.)<br>**Milk** (~19,386 m.u.)<br>**Detergents_Paper** (~13,328 m.u.) | **Fresh** (~12,063 m.u.)<br>**Grocery** (~5,535 m.u.)<br>**Milk** (~4,115 m.u.) | **Frozen** (~48,702 m.u.)<br>**Fresh** (~34,782 m.u.)<br>**Delicassen** (~26,776 m.u.) |
-| **Order Frequency** | Bi-weekly / Weekly bulk replenishment | Daily / Multi-weekly just-in-time orders | Continuous high-volume corporate contracts |
-| **Operational Focus** | High shelf-life goods, household sanitizers | Fresh perishable culinary supplies | Heavy cold-chain inventory & catering scale |
-
----
-
-## 💡 Strategic Business & Marketing Recommendations
-
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                        COMMERCIAL ACTION PLAN                          │
-├─────────────────────────┬──────────────────────────┬───────────────────┤
-│    Cluster 0: Retail    │    Cluster 1: HoReCa     │  Cluster 2: Bulk  │
-├─────────────────────────┼──────────────────────────┼───────────────────┤
-│ • Cross-category promo  │ • Morning delivery slots │ • VIP SLA support │
-│ • Automated restocking  │ • Weekly fresh bundles   │ • Tiered rebates  │
-│ • Net-60 trade terms    │ • Mobile ordering app    │ • Cold-chain slot │
-└─────────────────────────┴──────────────────────────┴───────────────────┘
-```
-
-### 1. Cluster 0: Retailers & Supermarket Chains
-- **Cross-Category Volume Bundling:** Incentivize higher basket sizes by offering bundled discounts on complementary lines (e.g., detergents & paper goods combined with dry groceries).
-- **Vendor-Managed Inventory (VMI):** Integrate directly with supermarket inventory software for automated scheduled replenishment.
-- **Extended Trade Credit:** Offer flexible Net-30 or Net-60 trade payment terms to cultivate long-term exclusivity.
-
-### 2. Cluster 1: Hospitality & Foodservice (HoReCa)
-- **Just-In-Time (JIT) Delivery Windows:** Establish reliable early-morning deliveries to ensure restaurant kitchens receive peak fresh produce prior to prep shifts.
-- **Curated Culinary Bundles:** Launch seasonal recipe ingredient packs (fresh meats, seasonal organic vegetables, specialty dairy) with dynamic weekly pricing.
-- **Digital Ordering Portal:** Deploy a frictionless mobile app for head chefs and managers to place rapid one-touch late-night orders.
-
-### 3. Cluster 2: Mega High-Volume Bulk Buyers
-- **VIP Logistics & Dedicated Cold-Chain Slots:** Allocate priority warehouse picking and refrigerated fleet routing to guarantee zero service disruption.
-- **Enterprise Contract Pricing:** Negotiate customized annual rebate structures tied to cumulative volume milestones.
-- **Executive Account Sponsorship:** Conduct quarterly executive reviews with senior leadership to guarantee 100% client retention.
-
----
-
-## 📁 Repository Structure
-
-```
+```text
 wholesale-customer-segmentation/
-├── customer_segmentation.ipynb   # Fully annotated Jupyter Notebook with executed outputs
+├── customer_segmentation.ipynb      # original analysis notebook (superseded, see note inside)
 ├── data/
-│   ├── Wholesale_customers_data.csv   # Raw UCI dataset (offline reproducible)
-│   └── segmented_customers.csv        # Segmented output dataset with cluster & PCA labels
-├── figures/
-│   ├── 01_spending_distributions.png       # Category-wise boxplot spending distributions
-│   ├── 02_correlation_heatmap.png          # Spending attribute correlation matrix
-│   ├── 03_elbow_silhouette_analysis.png    # K-Means Elbow & Silhouette evaluation
-│   ├── 04_pca_clusters_2d.png              # 2D PCA customer segment projection
-│   ├── 05_cluster_spending_comparison.png  # Mean spending breakdown by category & cluster
-│   └── 06_channel_region_breakdown.png     # Channel and geographic composition
+│   ├── Wholesale_customers_data.csv # UCI data
+│   └── segmented_customers.csv      # output: data + Cluster, PCA1, PCA2
+├── figures/                         # written by src/generate_visuals.py
+├── reports/
+│   ├── metrics.json                 # every number quoted in this README
+│   └── cluster_profiles.csv         # per-segment means, medians and shares
 ├── src/
-│   ├── segmentation.py           # Standalone production pipeline script (CLI executable)
-│   └── generate_visuals.py       # Automated high-resolution figure generator
-├── .gitignore                    # Clean data science Git ignore rules
-├── requirements.txt              # Production dependency specifications
-└── README.md                     # Comprehensive project documentation
+│   ├── segmentation.py              # pipeline and CLI
+│   └── generate_visuals.py          # figures, built from segmentation.run()
+├── tests/                           # unit, regression and contract tests
+├── requirements.txt
+└── requirements-dev.txt
 ```
 
----
+## Quick start
 
-## 🚀 Installation & Quick Start
-
-### 1. Clone the Repository
 ```bash
 git clone https://github.com/BehruzMaxmudov1203/wholesale-customer-segmentation.git
 cd wholesale-customer-segmentation
-```
-
-### 2. Set Up Virtual Environment (Recommended)
-```bash
-python3 -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-```
-
-### 3. Install Dependencies
-```bash
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+python -m src.segmentation         # segmented CSV + reports (or: python src/segmentation.py)
+python -m src.generate_visuals     # figures
 ```
 
-### 4. Run the Pipeline CLI
-Execute the end-to-end unsupervised pipeline via command-line:
+Options of `src.segmentation`: `--data`, `--output`, `--reports-dir`, `--clusters K` (override the automatic choice), `--max-k`, `--bootstrap`.
+
+Tests and lint:
+
 ```bash
-python src/segmentation.py --clusters 3
+pip install -r requirements-dev.txt
+ruff check . && ruff format --check .
+pytest --cov
 ```
 
-### 5. Launch the Jupyter Notebook
-Open and inspect the interactive, fully annotated analysis:
-```bash
-jupyter notebook customer_segmentation.ipynb
-```
+The contract tests recompute the evaluation table and the bootstrap ARI of the selected k and check that `reports/metrics.json`, `data/segmented_customers.csv` and the numbers in this README agree.
 
----
+## Limitations
 
-## 🛠️ Technologies Used
-- **Language:** Python 3.12+
-- **Machine Learning:** `scikit-learn` (KMeans, StandardScaler, PCA, silhouette_score)
-- **Data Manipulation:** `pandas`, `numpy`
-- **Visualization:** `matplotlib`, `seaborn`
-- **Notebook Environment:** `Jupyter`, `IPython`
+- The dataset has only annual spending per category, `Channel` and `Region`. It says nothing about order frequency, contracts, margins or customer value over time, so the segments cannot support claims about those.
+- The silhouette score of 0.290 indicates overlapping groups; K-Means assigns every customer to a segment even when it lies between them.
+- `log1p` reduces the influence of very large spenders but makes very small values (a few m.u.) stand out; such customers are not treated separately.
+- Ways to use the segments (for example, different assortments or delivery schedules) would have to be tested with business data that this dataset does not contain.
 
----
+## License
 
-## 👤 Author & License
-- **Author:** Behruz Mahmudov ([@BehruzMaxmudov1203](https://github.com/BehruzMaxmudov1203))
-- **Repository:** [wholesale-customer-segmentation](https://github.com/BehruzMaxmudov1203/wholesale-customer-segmentation)
-- **License:** Distributed under the [MIT License](LICENSE).
+MIT, see [LICENSE](LICENSE).
+
+## Authorship and AI assistance
+
+The December 2026 revision (log-transformed clustering, k selection with bootstrap stability, data-derived segment descriptions, removal of attributes that are not in the data, shared code for figures, CLI fix, tests and CI) was implemented with an AI coding assistant (Claude); the commits carry a `Co-Authored-By` trailer.

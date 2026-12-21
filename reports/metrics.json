@@ -1,0 +1,209 @@
+{
+  "data": {
+    "n_customers": 440,
+    "spending_columns": [
+      "Fresh",
+      "Milk",
+      "Grocery",
+      "Frozen",
+      "Detergents_Paper",
+      "Delicassen"
+    ],
+    "skewness_raw": {
+      "Fresh": 2.561,
+      "Milk": 4.054,
+      "Grocery": 3.587,
+      "Frozen": 5.908,
+      "Detergents_Paper": 3.632,
+      "Delicassen": 11.152
+    },
+    "skewness_log1p": {
+      "Fresh": -1.575,
+      "Milk": -0.224,
+      "Grocery": -0.675,
+      "Frozen": -0.353,
+      "Detergents_Paper": -0.236,
+      "Delicassen": -1.092
+    }
+  },
+  "protocol": {
+    "transform": "log1p then StandardScaler on the six spending columns",
+    "model": "KMeans(n_init=10, random_state=42)",
+    "k_range": [
+      2,
+      8
+    ],
+    "bootstrap": "100 resamples with replacement; each refitted model labels all customers; ARI against the full-data clustering",
+    "selection_rule": "min cluster share >= 0.05 and mean bootstrap ARI >= 0.75",
+    "k_source": "automatic"
+  },
+  "evaluation": [
+    {
+      "k": 2,
+      "inertia": 1844.064068754211,
+      "silhouette": 0.2903284869973543,
+      "min_cluster_share": 0.42727272727272725,
+      "cluster_sizes": [
+        252,
+        188
+      ],
+      "bootstrap_ari_mean": 0.8958888888067862,
+      "bootstrap_ari_std": 0.0959814515010999
+    },
+    {
+      "k": 3,
+      "inertia": 1553.4213271044873,
+      "silhouette": 0.25941565559741464,
+      "min_cluster_share": 0.18181818181818182,
+      "cluster_sizes": [
+        213,
+        147,
+        80
+      ],
+      "bootstrap_ari_mean": 0.7671055343680128,
+      "bootstrap_ari_std": 0.2173817722830814
+    },
+    {
+      "k": 4,
+      "inertia": 1386.862741391817,
+      "silhouette": 0.1884954525130424,
+      "min_cluster_share": 0.13863636363636364,
+      "cluster_sizes": [
+        132,
+        129,
+        118,
+        61
+      ],
+      "bootstrap_ari_mean": 0.6259473677994083,
+      "bootstrap_ari_std": 0.1432826194602308
+    },
+    {
+      "k": 5,
+      "inertia": 1266.1493615004886,
+      "silhouette": 0.1915850843191521,
+      "min_cluster_share": 0.12272727272727273,
+      "cluster_sizes": [
+        100,
+        100,
+        96,
+        90,
+        54
+      ],
+      "bootstrap_ari_mean": 0.5476989053509418,
+      "bootstrap_ari_std": 0.15677152859277285
+    },
+    {
+      "k": 6,
+      "inertia": 1174.7586330617391,
+      "silhouette": 0.20088699307469401,
+      "min_cluster_share": 0.045454545454545456,
+      "cluster_sizes": [
+        114,
+        101,
+        99,
+        55,
+        51,
+        20
+      ],
+      "bootstrap_ari_mean": 0.5636494914480533,
+      "bootstrap_ari_std": 0.1468468478638038
+    },
+    {
+      "k": 7,
+      "inertia": 1086.3586999563136,
+      "silhouette": 0.19577973280303204,
+      "min_cluster_share": 0.045454545454545456,
+      "cluster_sizes": [
+        118,
+        89,
+        84,
+        48,
+        41,
+        40,
+        20
+      ],
+      "bootstrap_ari_mean": 0.6020475402658991,
+      "bootstrap_ari_std": 0.10791279518437623
+    },
+    {
+      "k": 8,
+      "inertia": 1028.4862172508092,
+      "silhouette": 0.18517472607336677,
+      "min_cluster_share": 0.029545454545454545,
+      "cluster_sizes": [
+        103,
+        83,
+        72,
+        49,
+        45,
+        45,
+        30,
+        13
+      ],
+      "bootstrap_ari_mean": 0.5436304656252692,
+      "bootstrap_ari_std": 0.10567218325178743
+    }
+  ],
+  "selected": {
+    "k": 2,
+    "silhouette": 0.2903284869973543,
+    "bootstrap_ari_mean": 0.8958888888067862,
+    "bootstrap_ari_std": 0.0959814515010999,
+    "cluster_sizes": {
+      "0": 252,
+      "1": 188
+    },
+    "min_cluster_share": 0.42727272727272725,
+    "pca_explained_variance_ratio": [
+      0.4408,
+      0.2719
+    ],
+    "ari_with_channel": 0.5135430824813362
+  },
+  "segments": {
+    "0": {
+      "size": 252,
+      "share": 0.5727,
+      "relative_median": {
+        "Fresh": 1.217,
+        "Milk": 0.516,
+        "Grocery": 0.506,
+        "Frozen": 1.458,
+        "Detergents_Paper": 0.401,
+        "Delicassen": 0.776
+      },
+      "high": [],
+      "low": [
+        "Milk",
+        "Grocery",
+        "Detergents_Paper"
+      ],
+      "majority_channel": "Horeca",
+      "majority_channel_share": 0.9683,
+      "label": "Segment 0: lower Milk, Grocery, Detergents_Paper; 97% Horeca"
+    },
+    "1": {
+      "size": 188,
+      "share": 0.4273,
+      "relative_median": {
+        "Fresh": 0.636,
+        "Milk": 2.12,
+        "Grocery": 2.424,
+        "Frozen": 0.696,
+        "Detergents_Paper": 5.505,
+        "Delicassen": 1.438
+      },
+      "high": [
+        "Milk",
+        "Grocery",
+        "Detergents_Paper"
+      ],
+      "low": [
+        "Fresh"
+      ],
+      "majority_channel": "Retail",
+      "majority_channel_share": 0.7128,
+      "label": "Segment 1: higher Milk, Grocery, Detergents_Paper; lower Fresh; 71% Retail"
+    }
+  }
+}

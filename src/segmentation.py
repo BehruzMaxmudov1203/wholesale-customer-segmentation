@@ -8,6 +8,8 @@ diverse product categories (Fresh, Milk, Grocery, Frozen, Detergents_Paper, Deli
 import argparse
 import os
 import sys
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 from sklearn.cluster import KMeans
@@ -28,7 +30,7 @@ def load_data(file_path: str = "data/Wholesale_customers_data.csv") -> pd.DataFr
     )
     print(f"[WARN] Local path {file_path} not found. Fetching from fallback URL: {fallback_url}")
     df = pd.read_csv(fallback_url)
-    os.makedirs(os.path.dirname(file_path), exist_ok=True)
+    Path(file_path).parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(file_path, index=False)
     return df
 
@@ -121,7 +123,7 @@ def main():
         print(channel_cross)
 
     # 8. Save Output
-    os.makedirs(os.path.dirname(args.output), exist_ok=True)
+    Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(args.output, index=False)
     print(f"\n[SUCCESS] Segmented data exported to: {args.output}")
 

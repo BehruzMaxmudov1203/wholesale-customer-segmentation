@@ -10,20 +10,20 @@
       "Delicassen"
     ],
     "skewness_raw": {
-      "Fresh": 2.561,
-      "Milk": 4.054,
-      "Grocery": 3.587,
-      "Frozen": 5.908,
-      "Detergents_Paper": 3.632,
-      "Delicassen": 11.152
+      "Fresh": 2.561322751927937,
+      "Milk": 4.053754849210881,
+      "Grocery": 3.5874286903915427,
+      "Frozen": 5.907985692455953,
+      "Detergents_Paper": 3.6318506306913627,
+      "Delicassen": 11.15158647890612
     },
     "skewness_log1p": {
-      "Fresh": -1.575,
-      "Milk": -0.224,
-      "Grocery": -0.675,
-      "Frozen": -0.353,
-      "Detergents_Paper": -0.236,
-      "Delicassen": -1.092
+      "Fresh": -1.5753262853586318,
+      "Milk": -0.22406323753602256,
+      "Grocery": -0.6749380122460192,
+      "Frozen": -0.3526547925063391,
+      "Detergents_Paper": -0.23596059359083596,
+      "Delicassen": -1.0918265452766076
     }
   },
   "protocol": {
@@ -155,22 +155,22 @@
     },
     "min_cluster_share": 0.42727272727272725,
     "pca_explained_variance_ratio": [
-      0.4408,
-      0.2719
+      0.4407775178570068,
+      0.271949171485869
     ],
     "ari_with_channel": 0.5135430824813362
   },
   "segments": {
     "0": {
       "size": 252,
-      "share": 0.5727,
+      "share": 0.5727272727272728,
       "relative_median": {
-        "Fresh": 1.217,
-        "Milk": 0.516,
-        "Grocery": 0.506,
-        "Frozen": 1.458,
-        "Detergents_Paper": 0.401,
-        "Delicassen": 0.776
+        "Fresh": 1.216780338664158,
+        "Milk": 0.5158533223049352,
+        "Grocery": 0.5059404899589949,
+        "Frozen": 1.4580602883355176,
+        "Detergents_Paper": 0.4011022657685242,
+        "Delicassen": 0.7762817193164163
       },
       "high": [],
       "low": [
@@ -179,19 +179,19 @@
         "Detergents_Paper"
       ],
       "majority_channel": "Horeca",
-      "majority_channel_share": 0.9683,
+      "majority_channel_share": 0.9682539682539683,
       "label": "Segment 0: lower Milk, Grocery, Detergents_Paper; 97% Horeca"
     },
     "1": {
       "size": 188,
-      "share": 0.4273,
+      "share": 0.42727272727272725,
       "relative_median": {
-        "Fresh": 0.636,
-        "Milk": 2.12,
-        "Grocery": 2.424,
-        "Frozen": 0.696,
-        "Detergents_Paper": 5.505,
-        "Delicassen": 1.438
+        "Fresh": 0.6357596425211665,
+        "Milk": 2.120347394540943,
+        "Grocery": 2.423930186100305,
+        "Frozen": 0.6956094364351245,
+        "Detergents_Paper": 5.505205143906919,
+        "Delicassen": 1.4381149663386845
       },
       "high": [
         "Milk",
@@ -202,7 +202,7 @@
         "Fresh"
       ],
       "majority_channel": "Retail",
-      "majority_channel_share": 0.7128,
+      "majority_channel_share": 0.7127659574468085,
       "label": "Segment 1: higher Milk, Grocery, Detergents_Paper; lower Fresh; 71% Retail"
     }
   }

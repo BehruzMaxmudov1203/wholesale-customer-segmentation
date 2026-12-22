@@ -220,7 +220,7 @@ def generate_cluster_profiles(df: pd.DataFrame, feature_cols: Sequence[str]) -> 
                 columns=list(names), fill_value=0.0
             )
             for code, name in names.items():
-                profiles[f"{name}_Share"] = shares[code].round(4)
+                profiles[f"{name}_Share"] = shares[code]
     return profiles
 
 
@@ -239,7 +239,7 @@ def describe_segments(
     overall = df[list(feature_cols)].median()
     out = {}
     for cluster, group in df.groupby("Cluster"):
-        ratio = (group[list(feature_cols)].median() / overall).round(3)
+        ratio = group[list(feature_cols)].median() / overall
         high = [c for c in feature_cols if ratio[c] >= threshold]
         low = [c for c in feature_cols if ratio[c] <= 1 / threshold]
         parts = []
@@ -251,8 +251,8 @@ def describe_segments(
             parts.append("spending close to the overall median")
         description = {
             "size": int(len(group)),
-            "share": round(len(group) / len(df), 4),
-            "relative_median": ratio.to_dict(),
+            "share": len(group) / len(df),
+            "relative_median": {c: float(v) for c, v in ratio.items()},
             "high": high,
             "low": low,
         }
@@ -260,7 +260,7 @@ def describe_segments(
             channel_share = group["Channel"].value_counts(normalize=True)
             top = int(channel_share.idxmax())
             description["majority_channel"] = CHANNELS.get(top, str(top))
-            description["majority_channel_share"] = round(float(channel_share.max()), 4)
+            description["majority_channel_share"] = float(channel_share.max())
             parts.append(
                 f"{description['majority_channel_share']:.0%} {description['majority_channel']}"
             )
@@ -307,8 +307,8 @@ def run(
         "data": {
             "n_customers": int(len(df)),
             "spending_columns": feature_cols,
-            "skewness_raw": {c: round(float(df[c].skew()), 3) for c in feature_cols},
-            "skewness_log1p": {c: round(float(np.log1p(df[c]).skew()), 3) for c in feature_cols},
+            "skewness_raw": {c: float(df[c].skew()) for c in feature_cols},
+            "skewness_log1p": {c: float(np.log1p(df[c]).skew()) for c in feature_cols},
         },
         "protocol": {
             "transform": "log1p then StandardScaler on the six spending columns",
@@ -327,9 +327,7 @@ def run(
             "bootstrap_ari_std": ari_std,
             "cluster_sizes": {int(c): int(n) for c, n in sizes.items()},
             "min_cluster_share": float(sizes.min() / len(df)),
-            "pca_explained_variance_ratio": [
-                round(float(v), 4) for v in pca.explained_variance_ratio_
-            ],
+            "pca_explained_variance_ratio": [float(v) for v in pca.explained_variance_ratio_],
         },
         "segments": describe_segments(segmented, feature_cols),
     }

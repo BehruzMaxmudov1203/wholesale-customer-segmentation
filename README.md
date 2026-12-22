@@ -33,7 +33,7 @@ K-Means (`n_init=10`, `random_state=42`) for k = 2 to 8 on `log1p` + `StandardSc
 | 7 | 0.196 | 4.5% | 0.602 ± 0.108 |
 | 8 | 0.185 | 3.0% | 0.544 ± 0.106 |
 
-Rule: among the k whose smallest cluster holds at least 5% of the customers and whose mean bootstrap ARI is at least 0.75, take the highest silhouette score. Applied rule: min cluster share >= 0.05 and mean bootstrap ARI >= 0.75; selected k = 2. With k = 3 the silhouette drops to 0.259 and the bootstrap ARI to 0.767 ± 0.217. Silhouette scores computed on raw and on log-transformed features are not comparable.
+Rule: among the k whose smallest cluster holds at least 5% of the customers and whose mean bootstrap ARI is at least 0.75, take the highest silhouette score. Applied rule: min cluster share >= 0.05 and mean bootstrap ARI >= 0.75; selected k = 2. k = 2 also has the highest silhouette score of all k tested, so the size and stability criteria do not change the choice. With k = 3 the silhouette drops to 0.259 and the bootstrap ARI to 0.767 ± 0.217. Silhouette scores computed on raw and on log-transformed features are not comparable.
 
 <p align="center">
   <img src="figures/03_elbow_silhouette_analysis.png" alt="Inertia, silhouette and bootstrap ARI by k" width="920"/>
@@ -50,11 +50,11 @@ Medians in monetary units (m.u.) per year; in brackets, the segment median divid
 | Median `Milk` (× overall median) | 1,871 (0.52×) | 7,690 (2.12×) |
 | Median `Grocery` (× overall median) | 2,406 (0.51×) | 11,527 (2.42×) |
 | Median `Frozen` (× overall median) | 2,225 (1.46×) | 1,062 (0.70×) |
-| Median `Detergents_Paper` (× overall median) | 328 (0.40×) | 4,495 (5.50×) |
+| Median `Detergents_Paper` (× overall median) | 328 (0.40×) | 4,495 (5.51×) |
 | Median `Delicassen` (× overall median) | 750 (0.78×) | 1,388 (1.44×) |
 | Channel: Horeca | 96.8% | 28.7% |
 | Channel: Retail | 3.2% | 71.3% |
-| Region: Lisbon | 19.1% | 15.4% |
+| Region: Lisbon | 19.0% | 15.4% |
 | Region: Oporto | 11.1% | 10.1% |
 | Region: Other | 69.8% | 74.5% |
 
@@ -79,9 +79,9 @@ Source: Cardoso, M. (2013). Wholesale customers [Dataset]. UCI Machine Learning 
 
 | Column | Skewness (raw) | Skewness (`log1p`) |
 | --- | --- | --- |
-| `Fresh` | 2.56 | -1.57 |
+| `Fresh` | 2.56 | -1.58 |
 | `Milk` | 4.05 | -0.22 |
-| `Grocery` | 3.59 | -0.68 |
+| `Grocery` | 3.59 | -0.67 |
 | `Frozen` | 5.91 | -0.35 |
 | `Detergents_Paper` | 3.63 | -0.24 |
 | `Delicassen` | 11.15 | -1.09 |
@@ -103,7 +103,7 @@ wholesale-customer-segmentation/
 │   └── segmented_customers.csv      # output: data + Cluster, PCA1, PCA2
 ├── figures/                         # written by src/generate_visuals.py
 ├── reports/
-│   ├── metrics.json                 # every number quoted in this README
+│   ├── metrics.json                 # k selection, stability and segment metrics
 │   └── cluster_profiles.csv         # per-segment means, medians and shares
 ├── src/
 │   ├── segmentation.py              # pipeline and CLI
@@ -135,7 +135,7 @@ ruff check . && ruff format --check .
 pytest --cov
 ```
 
-The contract tests recompute the evaluation table and the bootstrap ARI of the selected k and check that `reports/metrics.json`, `data/segmented_customers.csv` and the numbers in this README agree.
+The contract tests recompute the evaluation table, the bootstrap ARI of the selected k and the segment profiles, and check that `reports/metrics.json`, `reports/cluster_profiles.csv`, `data/segmented_customers.csv` and the numbers quoted in this README agree.
 
 ## Limitations
 

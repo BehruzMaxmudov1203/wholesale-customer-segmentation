@@ -53,6 +53,51 @@ def test_readme_numbers_come_from_metrics_file():
         assert line in README, line
     for segment in METRICS["segments"].values():
         assert segment["label"] in README
+    assert f"ARI between segments and `Channel` is {selected['ari_with_channel']:.3f}" in README
+    pc1, pc2 = selected["pca_explained_variance_ratio"]
+    assert f"explain {pc1:.1%} and {pc2:.1%} of the variance" in README
+    best = max(METRICS["evaluation"], key=lambda row: row["silhouette"])
+    assert best["k"] == selected["k"]  # stated in "Choosing k"
+    assert "also has the highest silhouette score of all k tested" in README
+
+
+def test_readme_profile_table_matches_the_reports():
+    profiles = pd.read_csv(ROOT / "reports" / "cluster_profiles.csv", index_col="Cluster")
+    segments = METRICS["segments"]
+    cells = [
+        f"{profiles.loc[c, 'Customer_Count']} ({profiles.loc[c, 'Customer_Count'] / 440:.1%})"
+        for c in profiles.index
+    ]
+    assert f"| Customers | {' | '.join(cells)} |" in README
+    for column in seg.SPENDING_COLUMNS:
+        cells = [
+            f"{profiles.loc[c, column + '_median']:,.0f} "
+            f"({segments[str(c)]['relative_median'][column]:.2f}×)"
+            for c in profiles.index
+        ]
+        row = f"| Median `{column}` (× overall median) | {' | '.join(cells)} |"
+        assert row in README, row
+    for prefix, names in (("Channel", seg.CHANNELS), ("Region", seg.REGIONS)):
+        for name in names.values():
+            cells = [f"{profiles.loc[c, name + '_Share']:.1%}" for c in profiles.index]
+            row = f"| {prefix}: {name} | {' | '.join(cells)} |"
+            assert row in README, row
+
+
+def test_readme_skewness_table_matches_the_metrics_file():
+    data = METRICS["data"]
+    for column in seg.SPENDING_COLUMNS:
+        raw, log = data["skewness_raw"][column], data["skewness_log1p"][column]
+        row = f"| `{column}` | {raw:.2f} | {log:.2f} |"
+        assert row in README, row
+    assert f"skewness up to {max(data['skewness_raw'].values()):.1f}" in README
+
+
+def test_committed_profiles_match_the_segmented_csv():
+    segmented = pd.read_csv(ROOT / "data" / "segmented_customers.csv")
+    fresh = seg.generate_cluster_profiles(segmented, seg.SPENDING_COLUMNS)
+    committed = pd.read_csv(ROOT / "reports" / "cluster_profiles.csv", index_col="Cluster")
+    pd.testing.assert_frame_equal(fresh, committed, check_dtype=False, check_names=False)
 
 
 def test_readme_has_no_invented_attributes():

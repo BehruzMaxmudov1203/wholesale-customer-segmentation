@@ -19,6 +19,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import seaborn as sns  # noqa: E402
+from matplotlib.ticker import FuncFormatter, MultipleLocator  # noqa: E402
 
 try:
     from src import segmentation as seg
@@ -36,11 +37,14 @@ def _save(fig: plt.Figure, path: Path) -> Path:
 
 
 def plot_spending_distributions(df, feature_cols, path: Path) -> Path:
+    # Box statistics are computed on log10 values, so the whiskers (1.5 x IQR)
+    # match the log axis; tick labels show the original monetary units.
     fig, axes = plt.subplots(2, 3, figsize=(15, 8))
     colors = sns.color_palette("mako", len(feature_cols))
     for color, col, ax in zip(colors, feature_cols, axes.flatten(), strict=True):
-        sns.boxplot(y=df[col], ax=ax, color=color, width=0.4, fliersize=3)
-        ax.set_yscale("log")
+        sns.boxplot(y=np.log10(df[col]), ax=ax, color=color, width=0.4, fliersize=3)
+        ax.yaxis.set_major_locator(MultipleLocator(1))
+        ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"$10^{{{v:.0f}}}$"))
         ax.set_title(f"{col} (skewness {df[col].skew():.1f})", fontweight="bold")
         ax.set_ylabel("Annual spending (m.u., log scale)")
     fig.suptitle("Annual spending by category", fontsize=15, fontweight="bold")

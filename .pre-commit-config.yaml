@@ -15,3 +15,5 @@ repos:
     rev: 0.9.2
     hooks:
       - id: nbstripout
+        # This notebook keeps its outputs on purpose, so readers can see the results on GitHub.
+        exclude: ^customer_segmentation\.ipynb$

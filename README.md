@@ -146,7 +146,7 @@ The contract tests recompute the evaluation table, the bootstrap ARI of the sele
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+The code is released under the MIT License, see [LICENSE](LICENSE). The data in `data/Wholesale_customers_data.csv` are not covered by it: they come from the UCI Machine Learning Repository and are distributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (citation in [Data](#data)). `data/segmented_customers.csv` contains the same data plus columns computed by this project, so the same attribution applies to it.
 
 ## Authorship and AI assistance
 

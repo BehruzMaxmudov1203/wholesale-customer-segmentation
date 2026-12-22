@@ -151,3 +151,18 @@ def test_download_fallback_creates_missing_folder(tmp_path, monkeypatch, df):
     loaded = seg.load_data("cache.csv")  # no directory part
     assert loaded.shape == df.shape
     assert (tmp_path / "cache.csv").is_file()
+
+
+def test_profiles_report_zero_share_for_an_absent_region():
+    df = pd.DataFrame(
+        {
+            "Cluster": [0, 0, 1],
+            "Channel": [1, 2, 1],
+            "Region": [3, 3, 1],
+            "Fresh": [1.0, 2.0, 3.0],
+        }
+    )
+    profiles = seg.generate_cluster_profiles(df, ["Fresh"])
+    assert profiles["Oporto_Share"].tolist() == [0.0, 0.0]
+    assert profiles.loc[0, "Other_Share"] == 1.0
+    assert profiles.loc[1, "Lisbon_Share"] == 1.0

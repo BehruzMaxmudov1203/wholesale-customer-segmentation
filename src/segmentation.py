@@ -216,9 +216,11 @@ def generate_cluster_profiles(df: pd.DataFrame, feature_cols: Sequence[str]) -> 
     profiles["Pct_Total"] = (profiles["Customer_Count"] / len(df) * 100).round(2)
     for column, names in (("Channel", CHANNELS), ("Region", REGIONS)):
         if column in df.columns:
-            shares = pd.crosstab(df["Cluster"], df[column], normalize="index")
+            shares = pd.crosstab(df["Cluster"], df[column], normalize="index").reindex(
+                columns=list(names), fill_value=0.0
+            )
             for code, name in names.items():
-                profiles[f"{name}_Share"] = shares.get(code, 0.0).round(4)
+                profiles[f"{name}_Share"] = shares[code].round(4)
     return profiles
 
 

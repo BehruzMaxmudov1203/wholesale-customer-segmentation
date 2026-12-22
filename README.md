@@ -75,6 +75,8 @@ The first two principal components of the transformed features explain 44.1% and
 
 UCI Machine Learning Repository, Wholesale customers data set: 440 clients of a wholesale distributor, 8 columns. Annual spending in m.u. on `Fresh`, `Milk`, `Grocery`, `Frozen`, `Detergents_Paper` and `Delicassen`; `Channel` (1 = Horeca: hotel/restaurant/café, 2 = Retail) and `Region` (1 = Lisbon, 2 = Oporto, 3 = Other). Only the six spending columns are used for clustering.
 
+Source: Cardoso, M. (2013). Wholesale customers [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5030X. The data set is distributed under the [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/) licence. `data/Wholesale_customers_data.csv` is a CSV copy of it; `data/segmented_customers.csv` is derived from it by this project and adds the `Cluster`, `PCA1` and `PCA2` columns.
+
 | Column | Skewness (raw) | Skewness (`log1p`) |
 | --- | --- | --- |
 | `Fresh` | 2.56 | -1.57 |

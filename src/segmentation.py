@@ -24,10 +24,12 @@ and ``reports/cluster_profiles.csv``.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from urllib.request import urlopen
 
 import numpy as np
 import pandas as pd
@@ -41,10 +43,9 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DATA_PATH = ROOT / "data" / "Wholesale_customers_data.csv"
 DEFAULT_OUTPUT_PATH = ROOT / "data" / "segmented_customers.csv"
 DEFAULT_REPORTS_DIR = ROOT / "reports"
-FALLBACK_URL = (
-    "https://raw.githubusercontent.com/alishermutalov/praktikum-datasets/"
-    "refs/heads/praktikum/Wholesale_customers_data.csv"
-)
+# Official UCI copy; byte-identical to data/Wholesale_customers_data.csv.
+UCI_DATA_URL = "https://archive.ics.uci.edu/static/public/292/data.csv"
+UCI_DATA_SHA256 = "c3d018c643565b85cee733c4a2ac76dd76e080e857cb23f0ccfcc2e15a6c17ef"
 
 SPENDING_COLUMNS = [
     "Fresh",
@@ -68,16 +69,32 @@ MIN_BOOTSTRAP_ARI = 0.75
 RELATIVE_SPEND_THRESHOLD = 1.5
 
 
+def download_data(destination: Path, url: str = UCI_DATA_URL) -> Path:
+    """Download the UCI CSV to ``destination`` after checking its SHA-256."""
+    with urlopen(url, timeout=60) as response:
+        content = response.read()
+    digest = hashlib.sha256(content).hexdigest()
+    if digest != UCI_DATA_SHA256:
+        raise ValueError(f"{url} has SHA-256 {digest}, expected {UCI_DATA_SHA256}")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_bytes(content)
+    return destination
+
+
 def load_data(file_path: str | Path = DEFAULT_DATA_PATH) -> pd.DataFrame:
-    """Load the dataset from ``file_path``; download and cache it if missing."""
+    """Load the dataset from ``file_path``.
+
+    If the default ``data/Wholesale_customers_data.csv`` is missing, it is
+    downloaded from the UCI repository. A custom path that does not exist is an
+    error.
+    """
     path = Path(file_path)
-    if path.exists():
-        return pd.read_csv(path)
-    print(f"[WARN] {path} not found; downloading {FALLBACK_URL}")
-    df = pd.read_csv(FALLBACK_URL)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    df.to_csv(path, index=False)
-    return df
+    if not path.exists():
+        if path.resolve() != DEFAULT_DATA_PATH.resolve():
+            raise FileNotFoundError(f"{path} not found")
+        print(f"[WARN] {path} not found; downloading {UCI_DATA_URL}")
+        download_data(path, url=UCI_DATA_URL)
+    return pd.read_csv(path)
 
 
 def make_transformer() -> Pipeline:

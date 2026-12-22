@@ -1,3 +1,4 @@
+import hashlib
 import os
 import subprocess
 import sys
@@ -145,12 +146,42 @@ def test_module_cli_runs_from_another_directory(tmp_path):
     assert (tmp_path / "out.csv").is_file()
 
 
-def test_download_fallback_creates_missing_folder(tmp_path, monkeypatch, df):
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(seg.pd, "read_csv", lambda source, *a, **k: df.copy())
-    loaded = seg.load_data("cache.csv")  # no directory part
-    assert loaded.shape == df.shape
-    assert (tmp_path / "cache.csv").is_file()
+def _local_copy_as_url(tmp_path, content: bytes) -> str:
+    source = tmp_path / "source.csv"
+    source.write_bytes(content)
+    return source.as_uri()
+
+
+def test_missing_default_file_is_downloaded_into_a_new_folder(tmp_path, monkeypatch):
+    target = tmp_path / "data" / "Wholesale_customers_data.csv"
+    committed = (seg.ROOT / "data" / "Wholesale_customers_data.csv").read_bytes()
+    monkeypatch.setattr(seg, "DEFAULT_DATA_PATH", target)
+    monkeypatch.setattr(seg, "UCI_DATA_URL", _local_copy_as_url(tmp_path, committed))
+    loaded = seg.load_data(target)
+    assert target.read_bytes() == committed
+    assert loaded.shape == (440, 8)
+
+
+def test_download_rejects_a_changed_file(tmp_path):
+    committed = (seg.ROOT / "data" / "Wholesale_customers_data.csv").read_bytes()
+    url = _local_copy_as_url(tmp_path, committed + b"2,3,1,1,1,1,1,1\n")
+    with pytest.raises(ValueError, match="SHA-256"):
+        seg.download_data(tmp_path / "out" / "data.csv", url=url)
+    assert not (tmp_path / "out" / "data.csv").exists()
+
+
+def test_committed_csv_has_the_pinned_checksum():
+    content = (seg.ROOT / "data" / "Wholesale_customers_data.csv").read_bytes()
+    assert hashlib.sha256(content).hexdigest() == seg.UCI_DATA_SHA256
+
+
+def test_missing_custom_path_is_not_downloaded(tmp_path, monkeypatch):
+    def no_download(*args, **kwargs):
+        raise AssertionError("download attempted")
+
+    monkeypatch.setattr(seg, "urlopen", no_download)
+    with pytest.raises(FileNotFoundError):
+        seg.load_data(tmp_path / "missing.csv")
 
 
 def test_profiles_report_zero_share_for_an_absent_region():

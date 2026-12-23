@@ -1,5 +1,5 @@
 # Runtime dependencies of src/segmentation.py and src/generate_visuals.py.
-numpy>=1.24,<3
+numpy>=2.5.5,<3
 pandas>=2.0,<4
 scikit-learn>=1.3,<2
 matplotlib>=3.7,<3.13  # seaborn 0.13 box plots use `vert`, which Matplotlib 3.13 removes
